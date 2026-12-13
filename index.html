@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>房間聲學 RT60｜影像源法脈衝響應 Room Acoustics</title>
+<style>
+:root{--bg:#0f1420;--card:#1a2233;--ink:#eef2f8;--mut:#9fb0c7;--acc:#ffb454;--acc2:#4fd1c5;--line:#2c3a52}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:var(--bg);color:var(--ink);line-height:1.55}
+header{padding:20px 16px 6px;max-width:1080px;margin:auto}h1{font-size:1.55rem;margin:0 0 6px}h2{font-size:1.1rem;margin:0 0 10px}
+.sub{color:var(--mut);margin:0}.wrap{max-width:1080px;margin:auto;padding:12px 16px 28px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.grid{display:grid;gap:14px}@media(min-width:760px){.grid{grid-template-columns:1fr 1fr}.wide{grid-column:1/-1}}
+label{display:flex;justify-content:space-between;gap:10px;font-size:.92rem;margin:10px 0 2px}label output{color:var(--acc);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc)}select{width:100%;padding:9px;border-radius:9px;background:#0f1726;color:var(--ink);border:1px solid var(--line)}
+button{background:var(--acc);color:#1a1206;border:0;border-radius:10px;padding:11px 14px;font-weight:700;cursor:pointer;font-size:.95rem}
+button.alt{background:#263650;color:var(--ink)}button:active{transform:translateY(1px)}
+.btns{display:flex;flex-wrap:wrap;gap:9px;margin-top:12px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.stat{background:#0f1726;border:1px solid var(--line);border-radius:11px;padding:11px}.stat b{display:block;font-size:1.25rem;color:var(--acc2);font-variant-numeric:tabular-nums}.stat span{color:var(--mut);font-size:.82rem}
+canvas{width:100%;height:auto;display:block;background:#0b101c;border:1px solid var(--line);border-radius:11px}
+.note{color:var(--mut);font-size:.88rem}.warn{border-left:4px solid var(--acc);padding:8px 12px;background:#241b0e;border-radius:0 10px 10px 0;font-size:.9rem}
+table{width:100%;border-collapse:collapse;font-size:.88rem;font-variant-numeric:tabular-nums}th,td{padding:5px 6px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}
+footer{max-width:1080px;margin:auto;padding:0 16px 30px;color:var(--mut);font-size:.85rem}
+</style>
+</head>
+<body>
+<header>
+<h1>🏠 房間聲學 RT60 — 影像源法脈衝響應</h1>
+<p class="sub">調整房間尺寸與牆面吸音，用影像源法（image-source method）計算早期反射、產生脈衝響應（IR），再用 WebAudio ConvolverNode 把示範聲音「放進」這個房間，比較乾聲與濕聲。</p>
+</header>
+<div class="wrap">
+<section class="card">
+<h2>🎛️ 房間參數</h2>
+<label>預設情境</label>
+<select id="preset">
+<option value="living">客廳（5×4×2.8 m，家具吸音）</option>
+<option value="bathroom">磁磚浴室（2.5×2×2.4 m，幾乎不吸音）</option>
+<option value="classroom">教室（9×7×3.2 m）</option>
+<option value="hall">小型音樂廳（20×14×8 m）</option>
+<option value="studio">錄音室（4×3.5×2.6 m，強吸音）</option>
+<option value="custom">自訂</option>
+</select>
+<label>長 L（x）<output id="oL"></output></label><input type="range" id="L" min="2" max="30" step="0.1" value="5">
+<label>寬 W（y）<output id="oW"></output></label><input type="range" id="W" min="2" max="24" step="0.1" value="4">
+<label>高 H（z）<output id="oH"></output></label><input type="range" id="H" min="2" max="12" step="0.1" value="2.8">
+<label>牆面吸音係數 α（0=全反射，1=全吸收）<output id="oAW"></output></label><input type="range" id="aWall" min="0" max="0.95" step="0.01" value="0.25">
+<label>地板吸音 α<output id="oAF"></output></label><input type="range" id="aFloor" min="0" max="0.95" step="0.01" value="0.3">
+<label>天花板吸音 α<output id="oAC"></output></label><input type="range" id="aCeil" min="0" max="0.95" step="0.01" value="0.35">
+<label>聲源位置 x（佔長度比例）<output id="oSX"></output></label><input type="range" id="srcX" min="0.05" max="0.95" step="0.01" value="0.25">
+<label>聆聽位置 x（佔長度比例）<output id="oLX"></output></label><input type="range" id="lisX" min="0.05" max="0.95" step="0.01" value="0.75">
+<label>影像源階數（每軸 ±N）<output id="oOrd"></output></label><input type="range" id="order" min="1" max="6" step="1" value="4">
+<p class="note">聲源與聆聽者高度固定 1.5 m、寬度方向置中（簡化）。吸音係數為單一寬頻數值，真實材料隨頻率變化很大。</p>
+</section>
+
+<section class="card">
+<h2>📐 計算結果</h2>
+<div class="stats">
+<div class="stat"><b id="stVol">–</b><span>體積 V (m³)</span></div>
+<div class="stat"><b id="stSab">–</b><span>Sabine RT60 (s)</span></div>
+<div class="stat"><b id="stEyr">–</b><span>Eyring RT60 (s)</span></div>
+<div class="stat"><b id="stEDC">–</b><span>由 IR 能量衰減曲線估計 RT60 (s)</span></div>
+<div class="stat"><b id="stAlpha">–</b><span>平均吸音 ᾱ</span></div>
+<div class="stat"><b id="stRefl">–</b><span>影像源反射數</span></div>
+<div class="stat"><b id="stDirect">–</b><span>直達聲延遲 (ms)</span></div>
+<div class="stat"><b id="stCrit">–</b><span>臨界距離約 (m)</span></div>
+</div>
+<p class="note">Sabine：RT60 = 0.161·V / A（A = Σ Sᵢαᵢ）。Eyring：RT60 = 0.161·V / (−S·ln(1−ᾱ))，在高吸音時較準。RT60 是聲音衰減 60 dB 所需時間。</p>
+<div class="warn">簡化說明：這是鞋盒形房間的教學模型。早期反射用影像源法精確定位；晚期混響以指數衰減的隨機噪聲尾巴近似擴散聲場（混合式 IR）。未模擬頻率相依吸音、空氣吸收、繞射、家具散射與房間模態，因此數值不可取代專業聲學量測或設計。</div>
+</section>
+
+<section class="card wide">
+<h2>🗺️ 平面圖與 2D 聲線（俯視）</h2>
+<canvas id="plan" width="900" height="420"></canvas>
+<p class="note">橙點＝聲源，青點＝聆聽者。聲線在牆面鏡面反射、每次撞擊損失 (1−α) 能量；線條越淡能量越低。</p>
+</section>
+
+<section class="card">
+<h2>📊 Echogram（反射能量 vs 時間）</h2>
+<canvas id="echo" width="640" height="340"></canvas>
+<p class="note">每根柱是一次影像源反射，高度為相對直達聲的 dB。密集的早期反射塑造「房間感」，間距大則像回音。</p>
+</section>
+<section class="card">
+<h2>〰️ 脈衝響應 IR 與能量衰減曲線</h2>
+<canvas id="irCanvas" width="640" height="340"></canvas>
+<p class="note">上：IR 波形（早期尖峰＋晚期噪聲尾巴）。下：Schroeder 積分能量衰減曲線（dB），斜率換算 RT60。</p>
+</section>
+
+<section class="card wide">
+<h2>🔊 試聽：乾聲 vs 房間混響</h2>
+<label>示範聲音</label>
+<select id="demo">
+<option value="pluck">撥弦琶音（合成）</option>
+<option value="clap">拍手／噪聲爆發（合成）</option>
+<option value="voice">人聲母音哼唱（合成）</option>
+</select>
+<label>濕聲比例 wet <output id="oWet"></output></label><input type="range" id="wet" min="0" max="1" step="0.01" value="0.55">
+<div class="btns">
+<button id="playDry">▶ 播放乾聲</button>
+<button id="playWet">▶ 播放房間版（ConvolverNode）</button>
+<button id="playIR" class="alt">▶ 只聽脈衝響應本身</button>
+</div>
+<p class="note" id="playStatus">聲音全部在瀏覽器內即時合成，不需麥克風、不上傳任何資料。建議戴耳機，浴室與錄音室預設對比最明顯。</p>
+</section>
+
+<section class="card wide">
+<h2>🧾 最早的 12 次反射</h2>
+<table><thead><tr><th>#</th><th>到達時間 ms</th><th>路徑 m</th><th>階數</th><th>相對直達 dB</th></tr></thead><tbody id="reflTable"></tbody></table>
+</section>
+</div>
+<footer>
+<p><strong>免責聲明：</strong>本頁為非營利教育／資訊用途的聲學教學玩具，模型經大幅簡化（鞋盒房間、寬頻吸音係數、混合式晚期尾巴），計算結果僅供理解 RT60 與反射概念，不構成建築聲學設計、施工或量測建議。實際空間請諮詢專業聲學顧問並以實測為準。播放音量請自行留意，保護聽力。</p>
+</footer>
+<script>
+"use strict";
+var C_SOUND=343; /* m/s at ~20C */
+function clamp(v,a,b){return Math.min(b,Math.max(a,v));}
+function reflectionCoeff(alpha){return Math.sqrt(clamp(1-alpha,0,1));}
+function roomStats(p){
+  var L=p.L,W=p.W,H=p.H;
+  var V=L*W*H;
+  var sWall=2*H*(L+W), sFloor=L*W, sCeil=L*W, S=sWall+sFloor+sCeil;
+  var A=sWall*p.aWall+sFloor*p.aFloor+sCeil*p.aCeil;
+  var alphaBar=S>0?A/S:0;
+  return {volume:V,surface:S,absorption:A,alphaBar:alphaBar,
+    sWall:sWall,sFloor:sFloor,sCeil:sCeil};
+}
+function sabineRT60(p){
+  var s=roomStats(p);
+  if(s.absorption<=1e-9)return Infinity;
+  return 0.161*s.volume/s.absorption;
+}
+function eyringRT60(p){
+  var s=roomStats(p);
+  if(s.alphaBar<=1e-9)return Infinity;
+  if(s.alphaBar>=1)return 0;
+  return 0.161*s.volume/(-s.surface*Math.log(1-s.alphaBar));
+}
+function imagePos(n,D,s){
+  if(((n%2)+2)%2===0)return n*D+s;
+  return (n+1)*D-s;
+}
+function imageSources(p){
+  var order=p.order==null?4:p.order;
+  var src=p.src, lis=p.lis;
+  var bWall=reflectionCoeff(p.aWall);
+  var bZ=Math.sqrt(reflectionCoeff(p.aFloor)*reflectionCoeff(p.aCeil));
+  var out=[];
+  for(var ix=-order;ix<=order;ix++)for(var iy=-order;iy<=order;iy++)for(var iz=-order;iz<=order;iz++){
+    var x=imagePos(ix,p.L,src.x), y=imagePos(iy,p.W,src.y), z=imagePos(iz,p.H,src.z);
+    var dx=x-lis.x, dy=y-lis.y, dz=z-lis.z;
+    var dist=Math.sqrt(dx*dx+dy*dy+dz*dz);
+    var refl=Math.abs(ix)+Math.abs(iy)+Math.abs(iz);
+    var beta=Math.pow(bWall,Math.abs(ix)+Math.abs(iy))*Math.pow(bZ,Math.abs(iz));
+    var amp=beta/Math.max(dist,0.05);
+    out.push({ix:ix,iy:iy,iz:iz,x:x,y:y,z:z,dist:dist,time:dist/C_SOUND,
+      order:refl,beta:beta,amp:amp});
+  }
+  out.sort(function(a,b){return a.time-b.time;});
+  var direct=out.length?out[0].amp:1;
+  out.forEach(function(r){r.db=20*Math.log10(Math.max(r.amp,1e-12)/direct);});
+  return out;
+}
+function mulberry32(seed){
+  var a=seed>>>0;
+  return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);
+    t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};
+}
+function generateIR(p,sampleRate){
+  sampleRate=sampleRate||44100;
+  var rt=sabineRT60(p);
+  var rtCapped=isFinite(rt)?clamp(rt,0.15,6):6;
+  var duration=clamp(rtCapped*1.15,0.4,4.5);
+  var n=Math.max(1,Math.round(duration*sampleRate));
+  var left=new Float32Array(n), right=new Float32Array(n);
+  var refl=imageSources(p);
+  var directAmp=refl.length?refl[0].amp:1;
+  var i,r,idx;
+  for(i=0;i<refl.length;i++){
+    r=refl[i]; idx=Math.round(r.time*sampleRate);
+    if(idx>=n)continue;
+    var a=r.amp/directAmp; /* direct = 1 */
+    /* tiny interaural difference from image x-direction */
+    var pan=clamp((r.x-p.lis.x)/Math.max(p.L,1),-1,1)*0.25;
+    left[idx]+=a*(1-pan); right[idx]+=a*(1+pan);
+    /* 1-sample spread softens aliasing of fractional delays (toy) */
+    if(idx+1<n){left[idx+1]+=a*0.35*(1-pan);right[idx+1]+=a*0.35*(1+pan);}
+  }
+  /* late diffuse tail: exponentially decaying noise, -60dB at RT60 */
+  var rndL=mulberry32(12345), rndR=mulberry32(67890);
+  var tailStart=Math.round(0.08*sampleRate);
+  var tailAmp=0.22*Math.sqrt(clamp(1-roomStats(p).alphaBar,0.02,1));
+  var lpL=0,lpR=0;
+  for(i=tailStart;i<n;i++){
+    var t=i/sampleRate;
+    var env=Math.pow(10,-3*t/rtCapped);
+    /* one-pole lowpass: late field gets darker over time (toy) */
+    var k=clamp(0.55-0.35*(t/duration),0.08,0.6);
+    lpL+=( (rndL()*2-1)-lpL)*k;
+    lpR+=( (rndR()*2-1)-lpR)*k;
+    left[i]+=lpL*tailAmp*env*2.2;
+    right[i]+=lpR*tailAmp*env*2.2;
+  }
+  /* normalize peak to 0.9 */
+  var peak=0;
+  for(i=0;i<n;i++){peak=Math.max(peak,Math.abs(left[i]),Math.abs(right[i]));}
+  if(peak>0){var g=0.9/peak;for(i=0;i<n;i++){left[i]*=g;right[i]*=g;}}
+  return {left:left,right:right,data:left,sampleRate:sampleRate,duration:duration,
+    reflections:refl,rt60Sabine:rt,rt60Eyring:eyringRT60(p),peak:peak};
+}
+function energyDecayCurve(data,sampleRate){
+  var n=data.length, edc=new Float32Array(n), acc=0, i;
+  for(i=n-1;i>=0;i--){acc+=data[i]*data[i];edc[i]=acc;}
+  var total=edc[0]||1e-20, out=[];
+  var step=Math.max(1,Math.floor(n/600));
+  for(i=0;i<n;i+=step){
+    out.push({t:i/sampleRate,db:10*Math.log10(Math.max(edc[i]/total,1e-12))});
+  }
+  return out;
+}
+function estimateRT60FromEDC(edc){
+  if(!edc||edc.length<2)return NaN;
+  function timeAt(db){
+    for(var i=1;i<edc.length;i++){
+      if(edc[i].db<=db){
+        var a=edc[i-1],b=edc[i];
+        var f=(b.db-a.db)!==0?(db-a.db)/(b.db-a.db):0;
+        return a.t+f*(b.t-a.t);
+      }
+    }
+    return null;
+  }
+  var t5=timeAt(-5), t35=timeAt(-35);
+  if(t5==null)return NaN;
+  if(t35!=null&&t35>t5)return (t35-t5)*2; /* 30 dB span -> 60 dB */
+  var last=edc[edc.length-1];
+  if(last.db<-6&&last.t>t5)return (last.t-t5)*60/Math.abs(last.db+5);
+  return NaN;
+}
+function rayPaths2D(p,numRays,maxBounces){
+  numRays=numRays||24; maxBounces=maxBounces==null?6:maxBounces;
+  var paths=[];
+  for(var i=0;i<numRays;i++){
+    var ang=(i/numRays)*Math.PI*2+0.13;
+    var dx=Math.cos(ang), dy=Math.sin(ang);
+    var x=p.src.x, y=p.src.y, energy=1;
+    var pts=[{x:x,y:y,energy:energy}];
+    for(var b=0;b<maxBounces;b++){
+      var tx=Infinity, ty=Infinity;
+      if(dx>1e-9)tx=(p.L-x)/dx; else if(dx<-1e-9)tx=(0-x)/dx;
+      if(dy>1e-9)ty=(p.W-y)/dy; else if(dy<-1e-9)ty=(0-y)/dy;
+      var t=Math.min(tx,ty);
+      if(!isFinite(t)||t<=0)break;
+      x+=dx*t; y+=dy*t;
+      x=clamp(x,0,p.L); y=clamp(y,0,p.W);
+      energy*= (1-p.aWall);
+      pts.push({x:x,y:y,energy:energy});
+      if(tx<ty)dx=-dx; else dy=-dy;
+      if(energy<0.01)break;
+    }
+    paths.push(pts);
+  }
+  return paths;
+}
+function criticalDistance(p){
+  var s=roomStats(p);
+  if(s.absorption<=0)return Infinity;
+  return 0.057*Math.sqrt(s.volume/sabineRT60(p)); /* approx, omni source */
+}
+function generateDemo(type,sampleRate){
+  sampleRate=sampleRate||44100;
+  var dur=type==="clap"?1.6:2.2;
+  var n=Math.round(dur*sampleRate), out=new Float32Array(n), i;
+  if(type==="clap"){
+    var rnd=mulberry32(999);
+    [0.05,0.55,1.05].forEach(function(t0){
+      var start=Math.round(t0*sampleRate), lp=0;
+      for(i=0;i<sampleRate*0.18&&start+i<n;i++){
+        var t=i/sampleRate, env=Math.exp(-t*38)*(1-Math.exp(-t*900));
+        lp+=((rnd()*2-1)-lp)*0.55;
+        out[start+i]+=lp*env*1.6;
+      }
+    });
+  }else if(type==="voice"){
+    var notes=[220,261.63,329.63,261.63];
+    notes.forEach(function(f,ni){
+      var start=Math.round(ni*0.52*sampleRate);
+      for(i=0;i<sampleRate*0.5&&start+i<n;i++){
+        var t=i/sampleRate;
+        var vib=1+0.006*Math.sin(2*Math.PI*5.2*t);
+        var ph=2*Math.PI*f*vib*t;
+        var env=Math.min(1,t/0.05)*Math.min(1,(0.5-t)/0.08);
+        /* crude vowel: harmonics weighted toward formants */
+        out[start+i]+=env*0.42*(Math.sin(ph)+0.55*Math.sin(2*ph)+0.3*Math.sin(3*ph)+0.18*Math.sin(5*ph));
+      }
+    });
+  }else{
+    var freqs=[261.63,329.63,392.0,523.25,392.0,329.63];
+    freqs.forEach(function(f,ni){
+      var start=Math.round(ni*0.34*sampleRate);
+      for(i=0;i<sampleRate*0.55&&start+i<n;i++){
+        var t=i/sampleRate, env=Math.exp(-t*6.5);
+        out[start+i]+=env*0.5*(Math.sin(2*Math.PI*f*t)+0.45*Math.sin(4*Math.PI*f*t)+0.2*Math.sin(6*Math.PI*f*t));
+      }
+    });
+  }
+  var peak=0;for(i=0;i<n;i++)peak=Math.max(peak,Math.abs(out[i]));
+  if(peak>0.9)for(i=0;i<n;i++)out[i]*=0.9/peak;
+  return out;
+}
+var PRESETS={
+  living:{L:5,W:4,H:2.8,aWall:0.25,aFloor:0.3,aCeil:0.35},
+  bathroom:{L:2.5,W:2,H:2.4,aWall:0.02,aFloor:0.01,aCeil:0.03},
+  classroom:{L:9,W:7,H:3.2,aWall:0.35,aFloor:0.15,aCeil:0.55},
+  hall:{L:20,W:14,H:8,aWall:0.3,aFloor:0.25,aCeil:0.4},
+  studio:{L:4,W:3.5,H:2.6,aWall:0.75,aFloor:0.45,aCeil:0.8}
+};
+window.__app={SPEED_OF_SOUND:C_SOUND,PRESETS:PRESETS,clamp:clamp,
+  reflectionCoeff:reflectionCoeff,roomStats:roomStats,sabineRT60:sabineRT60,
+  eyringRT60:eyringRT60,imagePos:imagePos,imageSources:imageSources,
+  generateIR:generateIR,energyDecayCurve:energyDecayCurve,
+  estimateRT60FromEDC:estimateRT60FromEDC,rayPaths2D:rayPaths2D,
+  criticalDistance:criticalDistance,generateDemo:generateDemo,mulberry32:mulberry32};
+
+/* ---------- UI ---------- */
+function $(id){return document.getElementById(id);}
+function readParams(){
+  var L=parseFloat($("L").value),W=parseFloat($("W").value),H=parseFloat($("H").value);
+  return {L:L,W:W,H:H,aWall:parseFloat($("aWall").value),
+    aFloor:parseFloat($("aFloor").value),aCeil:parseFloat($("aCeil").value),
+    order:parseInt($("order").value,10),
+    src:{x:L*parseFloat($("srcX").value),y:W/2,z:Math.min(1.5,H-0.2)},
+    lis:{x:L*parseFloat($("lisX").value),y:W/2,z:Math.min(1.5,H-0.2)}};
+}
+var currentIR=null,currentParams=null;
+function fmt(v,d){return isFinite(v)?v.toFixed(d==null?2:d):"∞";}
+function drawPlan(p){
+  var cv=$("plan"),ctx=cv.getContext&&cv.getContext("2d");if(!ctx)return;
+  var pad=34,w=cv.width-2*pad,h=cv.height-2*pad;
+  var sx=w/p.L,sy=h/p.W,s=Math.min(sx,sy);
+  var ox=pad+(w-p.L*s)/2,oy=pad+(h-p.W*s)/2;
+  ctx.clearRect(0,0,cv.width,cv.height);
+  ctx.strokeStyle="#8fb3e8";ctx.lineWidth=3;
+  ctx.strokeRect(ox,oy,p.L*s,p.W*s);
+  rayPaths2D(p,28,7).forEach(function(pts){
+    for(var i=1;i<pts.length;i++){
+      ctx.strokeStyle="rgba(255,180,84,"+(0.08+0.5*pts[i].energy)+")";
+      ctx.lineWidth=1.2;ctx.beginPath();
+      ctx.moveTo(ox+pts[i-1].x*s,oy+pts[i-1].y*s);
+      ctx.lineTo(ox+pts[i].x*s,oy+pts[i].y*s);ctx.stroke();
+    }
+  });
+  function dot(pt,color,label){
+    ctx.fillStyle=color;ctx.beginPath();
+    ctx.arc(ox+pt.x*s,oy+pt.y*s,8,0,7);ctx.fill();
+    ctx.fillStyle="#eef2f8";ctx.font="15px system-ui";
+    ctx.fillText(label,ox+pt.x*s-8,oy+pt.y*s-14);
+  }
+  dot(p.src,"#ffb454","聲源");dot(p.lis,"#4fd1c5","聆聽");
+  ctx.fillStyle="#9fb0c7";ctx.font="14px system-ui";
+  ctx.fillText(p.L.toFixed(1)+" m × "+p.W.toFixed(1)+" m（高 "+p.H.toFixed(1)+" m）",ox,oy-10);
+}
+function drawEcho(refl){
+  var cv=$("echo"),ctx=cv.getContext&&cv.getContext("2d");if(!ctx)return;
+  ctx.clearRect(0,0,cv.width,cv.height);
+  var shown=refl.filter(function(r){return r.time<0.6;});
+  var tMax=shown.length?Math.max(0.08,shown[shown.length-1].time):0.1;
+  var padL=44,padB=30,w=cv.width-padL-12,h=cv.height-padB-14;
+  ctx.strokeStyle="#2c3a52";ctx.fillStyle="#9fb0c7";ctx.font="12px system-ui";
+  [0,-20,-40,-60].forEach(function(db){
+    var y=14+h*( -db/70);
+    ctx.beginPath();ctx.moveTo(padL,y);ctx.lineTo(padL+w,y);ctx.stroke();
+    ctx.fillText(db+" dB",2,y+4);
+  });
+  shown.forEach(function(r){
+    var x=padL+w*(r.time/tMax);
+    var y=14+h*(clamp(-r.db,0,70)/70);
+    ctx.strokeStyle=r.order===0?"#4fd1c5":"rgba(255,180,84,0.75)";
+    ctx.lineWidth=r.order===0?3:1.4;
+    ctx.beginPath();ctx.moveTo(x,14+h);ctx.lineTo(x,y);ctx.stroke();
+  });
+  ctx.fillStyle="#9fb0c7";
+  ctx.fillText("0 ms",padL,cv.height-8);
+  ctx.fillText(Math.round(tMax*1000)+" ms",padL+w-46,cv.height-8);
+}
+function drawIR(ir){
+  var cv=$("irCanvas"),ctx=cv.getContext&&cv.getContext("2d");if(!ctx)return;
+  ctx.clearRect(0,0,cv.width,cv.height);
+  var half=cv.height/2;
+  ctx.strokeStyle="#4fd1c5";ctx.lineWidth=1;ctx.beginPath();
+  var data=ir.left,step=Math.max(1,Math.floor(data.length/cv.width));
+  for(var x=0;x<cv.width;x++){
+    var mx=0;for(var i=x*step;i<Math.min(data.length,(x+1)*step);i++)mx=Math.max(mx,Math.abs(data[i]));
+    ctx.moveTo(x,half/2-mx*half*0.42);ctx.lineTo(x,half/2+mx*half*0.42);
+  }
+  ctx.stroke();
+  var edc=energyDecayCurve(data,ir.sampleRate);
+  ctx.strokeStyle="#ffb454";ctx.lineWidth=2;ctx.beginPath();
+  edc.forEach(function(pt,i){
+    var x=cv.width*(pt.t/ir.duration);
+    var y=half+8+(half-24)*clamp(-pt.db,0,70)/70;
+    if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+  });
+  ctx.stroke();
+  ctx.fillStyle="#9fb0c7";ctx.font="12px system-ui";
+  ctx.fillText("IR（"+ir.duration.toFixed(2)+" s）",8,16);
+  ctx.fillText("能量衰減曲線 0 → −70 dB",8,half+20);
+  return edc;
+}
+function update(){
+  var p=readParams();currentParams=p;
+  $("oL").textContent=p.L.toFixed(1)+" m";$("oW").textContent=p.W.toFixed(1)+" m";
+  $("oH").textContent=p.H.toFixed(1)+" m";
+  $("oAW").textContent=p.aWall.toFixed(2);$("oAF").textContent=p.aFloor.toFixed(2);
+  $("oAC").textContent=p.aCeil.toFixed(2);
+  $("oSX").textContent=$("srcX").value;$("oLX").textContent=$("lisX").value;
+  $("oOrd").textContent=p.order;$("oWet").textContent=$("wet").value;
+  var st=roomStats(p);
+  currentIR=generateIR(p,44100);
+  var edc=energyDecayCurve(currentIR.left,44100);
+  $("stVol").textContent=fmt(st.volume,1);
+  $("stSab").textContent=fmt(sabineRT60(p));
+  $("stEyr").textContent=fmt(eyringRT60(p));
+  $("stEDC").textContent=fmt(estimateRT60FromEDC(edc));
+  $("stAlpha").textContent=fmt(st.alphaBar,3);
+  $("stRefl").textContent=currentIR.reflections.length;
+  $("stDirect").textContent=currentIR.reflections.length?fmt(currentIR.reflections[0].time*1000,1):"–";
+  $("stCrit").textContent=fmt(criticalDistance(p),1);
+  drawPlan(p);drawEcho(currentIR.reflections);drawIR(currentIR);
+  var rows=currentIR.reflections.slice(0,12).map(function(r,i){
+    return "<tr><td>"+(i===0?"直達":i)+"</td><td>"+(r.time*1000).toFixed(1)+"</td><td>"+
+      r.dist.toFixed(2)+"</td><td>"+r.order+"</td><td>"+r.db.toFixed(1)+"</td></tr>";
+  }).join("");
+  $("reflTable").innerHTML=rows;
+}
+["L","W","H","aWall","aFloor","aCeil","srcX","lisX","order","wet"].forEach(function(id){
+  $(id).addEventListener("input",function(){
+    if(id!=="wet")$("preset").value="custom";
+    update();
+  });
+});
+$("preset").addEventListener("change",function(){
+  var pr=PRESETS[this.value];if(!pr)return;
+  $("L").value=pr.L;$("W").value=pr.W;$("H").value=pr.H;
+  $("aWall").value=pr.aWall;$("aFloor").value=pr.aFloor;$("aCeil").value=pr.aCeil;
+  update();
+});
+var actx=null;
+function ensureCtx(){
+  if(!actx){
+    var AC=window.AudioContext||window.webkitAudioContext;
+    if(!AC){$("playStatus").textContent="此瀏覽器不支援 WebAudio。";return null;}
+    actx=new AC();
+  }
+  if(actx.state==="suspended")actx.resume();
+  return actx;
+}
+function makeBuffer(ctx,channels,sr){
+  var buf=ctx.createBuffer(channels.length,channels[0].length,sr);
+  channels.forEach(function(ch,i){buf.copyToChannel(ch,i);});
+  return buf;
+}
+function play(mode){
+  var ctx=ensureCtx();if(!ctx)return;
+  update();
+  var sr=ctx.sampleRate;
+  var ir=generateIR(currentParams,sr);
+  if(mode==="ir"){
+    var srcI=ctx.createBufferSource();
+    srcI.buffer=makeBuffer(ctx,[ir.left,ir.right],sr);
+    var gI=ctx.createGain();gI.gain.value=0.9;
+    srcI.connect(gI);gI.connect(ctx.destination);srcI.start();
+    $("playStatus").textContent="正在播放脈衝響應本身（先是一聲尖峰，再拖著房間的尾巴）。";
+    return;
+  }
+  var demo=generateDemo($("demo").value,sr);
+  var src=ctx.createBufferSource();
+  src.buffer=makeBuffer(ctx,[demo],sr);
+  var dry=ctx.createGain(), wetG=ctx.createGain(), master=ctx.createGain();
+  master.gain.value=0.9;
+  if(mode==="dry"){dry.gain.value=1;wetG.gain.value=0;}
+  else{var w=parseFloat($("wet").value);dry.gain.value=1-w*0.55;wetG.gain.value=w;}
+  var conv=ctx.createConvolver();
+  conv.buffer=makeBuffer(ctx,[ir.left,ir.right],sr);
+  src.connect(dry);dry.connect(master);
+  src.connect(conv);conv.connect(wetG);wetG.connect(master);
+  master.connect(ctx.destination);
+  src.start();
+  $("playStatus").textContent=mode==="dry"?"播放乾聲（無房間）。":
+    "播放房間版：Sabine RT60 約 "+fmt(sabineRT60(currentParams))+" 秒，wet="+$("wet").value+"。";
+}
+$("playDry").addEventListener("click",function(){play("dry");});
+$("playWet").addEventListener("click",function(){play("wet");});
+$("playIR").addEventListener("click",function(){play("ir");});
+update();
+</script>
+</body>
+</html>
